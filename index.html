@@ -60,14 +60,14 @@ legend{font-weight:700;padding:0 6px}
 <fieldset id="idProofField">
 <legend id="idProofLabel">ID proof (front)</legend>
 <p class="helper" id="idProofHelper">Required for Tattoo and Tattoo Removal. Optional for Piercing, Nails and Other.</p>
-<p class="helper">Upload a clear photo of the <strong>front only</strong> of your government ID — all corners visible, no glare. Image up to 10&nbsp;MB; it is resized and compressed on your phone before sending.</p>
+<p class="helper">Upload a clear photo of the <strong>front only</strong> of your government ID — all corners visible, no glare. Any normal phone photo works, even a large one (up to 100&nbsp;MB): it is resized and compressed on your phone before sending, and the original large file is never uploaded.</p>
 <div class="upload-actions">
 <button type="button" id="idCameraBtn" aria-describedby="idProofHelper">Take photo</button>
 <button type="button" id="idGalleryBtn" aria-describedby="idProofHelper">Choose from gallery</button>
 <button type="button" id="idRemoveBtn" class="remove" hidden>Remove</button>
 </div>
-<input id="idCameraInput" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" hidden>
-<input id="idGalleryInput" type="file" accept="image/*" tabindex="-1" aria-hidden="true" hidden>
+<input id="idCameraInput" type="file" accept="image/*,.heic,.heif" capture="environment" tabindex="-1" aria-hidden="true" hidden>
+<input id="idGalleryInput" type="file" accept="image/*,.heic,.heif" tabindex="-1" aria-hidden="true" hidden>
 <div class="preview" id="idPreview" hidden>
 <img id="idPreviewImg" alt="Preview of your uploaded ID proof (front)">
 <p class="preview-meta" id="idPreviewMeta"></p>
@@ -91,7 +91,7 @@ const SUPABASE_ANON_KEY="sb_publishable_jBNwgEvMfX6ejaPaEQ6tWQ_n5fr-hR9";
 
 // ID proof is mandatory only for these services.
 const ID_REQUIRED_SERVICES=new Set(["Tattoo","Tattoo Removal"]);
-const ID_MAX_ORIGINAL_BYTES=10*1024*1024;      // reject originals over 10 MB
+const ID_MAX_ORIGINAL_BYTES=100*1024*1024;     // generous cap: originals are compressed on-device, never uploaded; cap only protects the phone browser from running out of memory
 const ID_MAX_DIMENSION=1600;                    // longest side, px
 const ID_JPEG_QUALITY=0.82;
 const ID_TARGET_BYTES=Math.floor(1.2*1024*1024); // compressed target < 1.2 MB
@@ -146,7 +146,7 @@ function setControlsDisabled(){
   idCameraBtn.disabled=busy;
   idGalleryBtn.disabled=busy;
   idRemoveBtn.disabled=busy;
-  submitBtn.textContent=submitting?'Submitting…':(processingId?'Processing photo…':'Submit');
+  submitBtn.textContent=submitting?'Submitting…':(processingId?'Compressing photo…':'Submit');
 }
 
 function clearIdProof(){
@@ -167,20 +167,36 @@ function canvasToJpegBlob(canvas,quality){
   });
 }
 
+function isHeic(file){
+  return /heic|heif/i.test(file.type||'')||/\.(heic|heif)$/i.test(file.name||'');
+}
+function unreadableMessage(file){
+  return isHeic(file)
+    ? 'This phone/browser cannot open HEIC/HEIF photos here. Please upload a JPG or PNG instead — a screenshot of the ID photo works.'
+    : 'Could not read that image. Please use a JPG or PNG photo (a screenshot of the ID also works).';
+}
+
 async function decodeImage(file){
   // Prefer createImageBitmap (honours EXIF orientation where supported).
+  // For large files, ask the browser to downscale during decode so a huge
+  // photo never has to sit in memory at full resolution.
   if(window.createImageBitmap){
+    if(file.size>8*1024*1024){
+      try{return await window.createImageBitmap(file,{imageOrientation:'from-image',resizeWidth:ID_MAX_DIMENSION,resizeQuality:'high'});}
+      catch(_err){/* fall through to full decode */}
+    }
     try{return await window.createImageBitmap(file,{imageOrientation:'from-image'});}
     catch(_err){
       try{return await window.createImageBitmap(file);}
-      catch(_err2){/* fall through to <img> decoding */}
+      catch(_err2){/* fall through to <img> decoding (Safari decodes HEIC here) */}
     }
   }
   const url=URL.createObjectURL(file);
   try{
     const img=new Image();
     img.src=url;
-    await img.decode();
+    try{await img.decode();}
+    catch(_err){throw new Error(unreadableMessage(file));}
     return img;
   }finally{
     // Keep the URL alive only until decoding finishes; the bitmap/pixels
@@ -194,13 +210,24 @@ function drawResized(source,scale){
   const srcW=source.naturalWidth||source.width;
   const srcH=source.naturalHeight||source.height;
   if(!srcW||!srcH) throw new Error('Could not read that image. Please use a JPG or PNG photo.');
+  // Stepwise halving for very large sources keeps quality and memory sane.
+  let current=source,curW=srcW,curH=srcH;
+  while(Math.max(curW,curH)*scale>2400){
+    const step=document.createElement('canvas');
+    step.width=Math.max(1,Math.round(curW/2));
+    step.height=Math.max(1,Math.round(curH/2));
+    const sctx=step.getContext('2d');
+    sctx.fillStyle='#fff';sctx.fillRect(0,0,step.width,step.height);
+    sctx.drawImage(current,0,0,step.width,step.height);
+    current=step;curW=step.width;curH=step.height;scale*=2;
+  }
   const canvas=document.createElement('canvas');
-  canvas.width=Math.max(1,Math.round(srcW*scale));
-  canvas.height=Math.max(1,Math.round(srcH*scale));
+  canvas.width=Math.max(1,Math.round(curW*scale));
+  canvas.height=Math.max(1,Math.round(curH*scale));
   const ctx=canvas.getContext('2d');
   ctx.fillStyle='#fff'; // flatten any transparency onto white for JPEG
   ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(source,0,0,canvas.width,canvas.height);
+  ctx.drawImage(current,0,0,canvas.width,canvas.height);
   return canvas;
 }
 
@@ -215,9 +242,11 @@ async function compressIdImage(file){
     let canvas=drawResized(source,scale);
     let blob=await canvasToJpegBlob(canvas,quality);
     // Shrink further until under the target size (bounded attempts).
-    for(let attempt=0;blob&&blob.size>ID_TARGET_BYTES&&attempt<8;attempt++){
-      quality=Math.max(0.55,quality-0.07);
-      scale*=0.85;
+    // Quality first, then dimensions, but keep the longest side >=1000px
+    // while possible so ID text stays readable.
+    for(let attempt=0;blob&&blob.size>ID_TARGET_BYTES&&attempt<14;attempt++){
+      quality=Math.max(0.45,quality-0.06);
+      if(Math.max(srcW,srcH)*scale*0.88>=1000||quality<=0.46) scale*=0.88;
       canvas=drawResized(source,scale);
       blob=await canvasToJpegBlob(canvas,quality);
     }
@@ -245,17 +274,22 @@ function blobToBase64(blob){
 async function handleIdFile(file){
   if(!file||processingId||submitting) return;
   showIdError('');
-  if(file.type&&!file.type.startsWith('image/')){
+  if(file.type&&!file.type.startsWith('image/')&&!isHeic(file)){
     showIdError('Please choose an image file (photo of the front of your ID).');
     return;
   }
   if(file.size>ID_MAX_ORIGINAL_BYTES){
-    showIdError('That image is over 10 MB. Please choose a smaller photo.');
+    showIdError('That image is over 100 MB, which is too large for this form. Please choose the photo itself (not a video or document scan) or a screenshot of it.');
     return;
   }
   processingId=true;
   setControlsDisabled();
-  idStatus.textContent='Processing photo…';
+  const originalMb=(file.size/1024/1024).toFixed(1);
+  idStatus.textContent=file.size>2*1024*1024
+    ? 'Compressing your '+originalMb+' MB photo on your phone… please wait.'
+    : 'Compressing photo…';
+  // Let the status paint before the heavy decode/compress work starts.
+  await new Promise((resolve)=>setTimeout(resolve,30));
   try{
     const {blob,width,height}=await compressIdImage(file);
     const dataBase64=await blobToBase64(blob);
@@ -265,7 +299,7 @@ async function handleIdFile(file){
     idPreviewUrl=URL.createObjectURL(blob);
     idProof={dataBase64:dataBase64,mimeType:'image/jpeg',fileName:'id-proof-front.jpg'};
     idPreviewImg.src=idPreviewUrl;
-    idPreviewMeta.textContent='ID proof attached · '+width+'×'+height+' · '+Math.max(1,Math.round(blob.size/1024))+' KB · JPEG. Use Take photo / Choose from gallery to replace it.';
+    idPreviewMeta.textContent='ID proof attached · compressed from '+originalMb+' MB to '+Math.max(1,Math.round(blob.size/1024))+' KB · '+width+'×'+height+' · JPEG. Use Take photo / Choose from gallery to replace it.';
     idPreview.hidden=false;
     idRemoveBtn.hidden=false;
     idStatus.textContent='ID proof photo attached.';
