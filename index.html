@@ -1,1 +1,344 @@
-<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OUCH Customer Form | Siripuram, Visakhapatnam</title><style>body{font-family:system-ui,sans-serif;background:#111;color:#fff;margin:0;padding:24px}main{max-width:560px;margin:auto;background:#1c1c1c;padding:24px;border-radius:16px}label{display:block;margin:14px 0 6px}input,select,textarea{width:100%;padding:12px;border-radius:8px;border:1px solid #444;background:#fff;color:#111;box-sizing:border-box}button{width:100%;padding:14px;margin-top:20px;border:0;border-radius:8px;background:#e91e63;color:#fff;font-weight:700}.hp{position:absolute;left:-9999px}.note{color:#ccc}.wa-consent{display:flex;gap:12px;align-items:flex-start;background:#262626;border:1px solid #444;border-radius:10px;padding:14px;margin:16px 0;cursor:pointer;min-height:48px;line-height:1.45}.wa-consent input{width:24px;height:24px;flex:0 0 auto;margin:1px 0 0;accent-color:#e91e63}</style></head><body><main><h1>OUCH</h1><p class="note">Customer information form · Siripuram, Visakhapatnam · Open daily 11:00am–8:30pm · WhatsApp +91 77299 44440</p><form id="f"><label>Full name *<input name="name" required maxlength="120" autocomplete="name"></label><label>Mobile number *<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="10-digit mobile"></label><label>WhatsApp number<input name="whatsapp" inputmode="tel"></label><label>Email<input name="email" type="email" autocomplete="email"></label><label>Instagram<input name="instagram" maxlength="80"></label><label>Service *<select name="service" required><option value="">Choose</option><option>Tattoo</option><option>Piercing</option><option>Nails</option><option>Tattoo Removal</option><option>Other</option></select></label><label>Date of birth<input name="birthdate" type="date"></label><label>City<input name="city" maxlength="80"></label><label>Address<textarea name="address" maxlength="300"></textarea></label><label>Pincode<input name="pincode" inputmode="numeric" maxlength="12"></label><input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true"><label><input type="checkbox" name="consent" required style="width:auto"> I consent to OUCH storing these details for studio services.</label><label class="wa-consent" for="whatsapp_aftercare_consent"><input type="checkbox" id="whatsapp_aftercare_consent" name="whatsapp_aftercare_consent"><span>I agree to receive WhatsApp aftercare follow-up messages from OUCH about my service. I can reply STOP to opt out. (Optional)</span></label><div class="cf-turnstile" data-sitekey="0x4AAAAAAGzYWaHwphKqxtlX"></div><button type="submit">Submit</button><p id="msg" role="status"></p></form></main><script>const ENDPOINT="https://klabeshxesizjpousamf.supabase.co/functions/v1/customer-intake";const SUPABASE_ANON_KEY="sb_publishable_jBNwgEvMfX6ejaPaEQ6tWQ_n5fr-hR9";document.getElementById('f').addEventListener('submit',async(e)=>{e.preventDefault();const fd=new FormData(e.target);const payload=Object.fromEntries(fd.entries());payload.consent=fd.get('consent')==='on';payload.whatsapp_aftercare_consent=fd.get('whatsapp_aftercare_consent')==='on';payload.turnstileToken=fd.get('cf-turnstile-response');const msg=document.getElementById('msg');msg.textContent='Submitting…';try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_ANON_KEY},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok)throw new Error(data.error||'Could not submit');e.target.reset();msg.textContent='Thank you. OUCH has received your details.';}catch(err){msg.textContent=err.message;}});</script><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script></body></html>
+<!--
+  OUCH customer form for https://ouchtattoos.in/customer-form
+  Deploy this file at that route on the OUCH website. It posts only to
+  the customer-intake Supabase Edge Function; it cannot read records.
+  Set SUPABASE_ANON_KEY below to the project's publishable/anon key
+  (public by design; never use the service-role key here).
+
+  ID proof: front image only. Mandatory for Tattoo and Tattoo Removal;
+  optional for Piercing, Nails and Other. The photo is resized/compressed
+  in the browser (max 1600px, JPEG) and sent as base64 in the same
+  customer-intake payload as idProof / idProofConsent.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OUCH Customer Form | Siripuram, Visakhapatnam</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#111;color:#fff;margin:0;padding:24px}
+main{max-width:560px;margin:auto;background:#1c1c1c;padding:24px;border-radius:16px}
+label{display:block;margin:14px 0 6px}input,select,textarea{width:100%;padding:12px;border-radius:8px;border:1px solid #444;background:#fff;color:#111;box-sizing:border-box}
+button{width:100%;padding:14px;margin-top:20px;border:0;border-radius:8px;background:#e91e63;color:#fff;font-weight:700;min-height:48px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #ff80ab;outline-offset:2px}
+button:disabled{opacity:.55;cursor:not-allowed}
+.hp{position:absolute;left:-9999px}.note{color:#ccc}
+fieldset{border:1px solid #444;border-radius:12px;margin:20px 0 0;padding:16px}
+legend{font-weight:700;padding:0 6px}
+.helper{color:#ccc;font-size:.92rem;line-height:1.45;margin:6px 0}
+.privacy{color:#bbb;font-size:.88rem;line-height:1.45;margin:10px 0 0}
+.upload-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.upload-actions button{flex:1 1 160px;width:auto;margin-top:0;background:#2a2a2a;border:1px solid #777;color:#fff}
+.upload-actions button.remove{flex:0 1 auto;background:transparent;border-color:#e57373;color:#ffb4ab}
+.preview{margin-top:14px}
+.preview img{display:block;width:100%;max-height:320px;object-fit:contain;background:#000;border:1px solid #444;border-radius:10px;box-sizing:border-box}
+.preview-meta{color:#ccc;font-size:.9rem;margin:8px 0 0}
+.error{color:#ffb4ab;line-height:1.45;margin:10px 0 0}
+.status{color:#ccc;line-height:1.45;margin:10px 0 0}
+.cf-turnstile{margin-top:16px}
+[hidden]{display:none!important}
+@media (max-width:420px){body{padding:12px}main{padding:18px}.upload-actions button{flex-basis:100%}}
+</style>
+</head>
+<body>
+<main>
+<h1>OUCH</h1>
+<p class="note">Customer information form · Siripuram, Visakhapatnam · Open daily 11:00am–8:30pm · WhatsApp +91 77299 44440</p>
+<form id="f">
+<label>Full name *<input name="name" required maxlength="120" autocomplete="name"></label>
+<label>Mobile number *<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="10-digit mobile"></label>
+<label>WhatsApp number<input name="whatsapp" inputmode="tel"></label>
+<label>Email<input name="email" type="email" autocomplete="email"></label>
+<label>Instagram<input name="instagram" maxlength="80"></label>
+<label>Service *<select id="service" name="service" required><option value="">Choose</option><option>Tattoo</option><option>Piercing</option><option>Nails</option><option>Tattoo Removal</option><option>Other</option></select></label>
+<label>Date of birth<input name="birthdate" type="date"></label>
+<label>City<input name="city" maxlength="80"></label>
+<label>Address<textarea name="address" maxlength="300"></textarea></label>
+<label>Pincode<input name="pincode" inputmode="numeric" maxlength="12"></label>
+
+<fieldset id="idProofField">
+<legend id="idProofLabel">ID proof (front)</legend>
+<p class="helper" id="idProofHelper">Required for Tattoo and Tattoo Removal. Optional for Piercing, Nails and Other.</p>
+<p class="helper">Upload a clear photo of the <strong>front only</strong> of your government ID — all corners visible, no glare. Image up to 10&nbsp;MB; it is resized and compressed on your phone before sending.</p>
+<div class="upload-actions">
+<button type="button" id="idCameraBtn" aria-describedby="idProofHelper">Take photo</button>
+<button type="button" id="idGalleryBtn" aria-describedby="idProofHelper">Choose from gallery</button>
+<button type="button" id="idRemoveBtn" class="remove" hidden>Remove</button>
+</div>
+<input id="idCameraInput" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" hidden>
+<input id="idGalleryInput" type="file" accept="image/*" tabindex="-1" aria-hidden="true" hidden>
+<div class="preview" id="idPreview" hidden>
+<img id="idPreviewImg" alt="Preview of your uploaded ID proof (front)">
+<p class="preview-meta" id="idPreviewMeta"></p>
+</div>
+<p class="status" id="idStatus" aria-live="polite"></p>
+<p class="error" id="idError" role="alert" hidden></p>
+<p class="privacy">Privacy: by uploading your ID proof, you consent to OUCH storing it securely and using it only to verify your identity/age for your service. It is accessible only to authorised OUCH staff, will not be used for marketing, and will not be shared with third parties except where required by law. Please do not upload the back of your ID or any passwords/OTPs.</p>
+</fieldset>
+
+<input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
+<label><input type="checkbox" name="consent" required style="width:auto"> I consent to OUCH storing these details to contact me about my enquiry/service. *</label>
+<label><input type="checkbox" name="whatsappConsent" style="width:auto"> I agree to WhatsApp aftercare follow-ups from OUCH about my service. (Optional)</label>
+<div class="cf-turnstile" data-sitekey="0x4AAAAAAGzYWaHwphKqxtlX"></div>
+<button type="submit" id="submitBtn">Submit</button>
+<p id="msg" role="status"></p>
+</form>
+</main>
+<script>
+const ENDPOINT="https://klabeshxesizjpousamf.supabase.co/functions/v1/customer-intake";
+const SUPABASE_ANON_KEY="sb_publishable_jBNwgEvMfX6ejaPaEQ6tWQ_n5fr-hR9";
+
+// ID proof is mandatory only for these services.
+const ID_REQUIRED_SERVICES=new Set(["Tattoo","Tattoo Removal"]);
+const ID_MAX_ORIGINAL_BYTES=10*1024*1024;      // reject originals over 10 MB
+const ID_MAX_DIMENSION=1600;                    // longest side, px
+const ID_JPEG_QUALITY=0.82;
+const ID_TARGET_BYTES=Math.floor(1.2*1024*1024); // compressed target < 1.2 MB
+
+const form=document.getElementById('f');
+const serviceSelect=document.getElementById('service');
+const submitBtn=document.getElementById('submitBtn');
+const msg=document.getElementById('msg');
+const idLabel=document.getElementById('idProofLabel');
+const idHelper=document.getElementById('idProofHelper');
+const idCameraBtn=document.getElementById('idCameraBtn');
+const idGalleryBtn=document.getElementById('idGalleryBtn');
+const idRemoveBtn=document.getElementById('idRemoveBtn');
+const idCameraInput=document.getElementById('idCameraInput');
+const idGalleryInput=document.getElementById('idGalleryInput');
+const idPreview=document.getElementById('idPreview');
+const idPreviewImg=document.getElementById('idPreviewImg');
+const idPreviewMeta=document.getElementById('idPreviewMeta');
+const idStatus=document.getElementById('idStatus');
+const idError=document.getElementById('idError');
+
+let idProof=null;          // {dataBase64, mimeType:'image/jpeg', fileName} once processed
+let idPreviewUrl=null;     // object URL for the preview image
+let processingId=false;
+let submitting=false;
+
+function idIsRequired(){return ID_REQUIRED_SERVICES.has(serviceSelect.value);}
+
+function updateIdRequirement(){
+  const service=serviceSelect.value;
+  if(idIsRequired()){
+    idLabel.textContent='ID proof (front) *';
+    idHelper.textContent='ID proof (front) is required for '+service+'. Please take or choose a photo before submitting.';
+  }else if(service){
+    idLabel.textContent='ID proof (front) (optional)';
+    idHelper.textContent='ID proof is optional for '+service+'. You may add the front of your ID if you wish.';
+  }else{
+    idLabel.textContent='ID proof (front)';
+    idHelper.textContent='Required for Tattoo and Tattoo Removal. Optional for Piercing, Nails and Other.';
+  }
+  if(!idIsRequired()||idProof) showIdError('');
+}
+
+function showIdError(text){
+  idError.textContent=text||'';
+  idError.hidden=!text;
+}
+
+function setControlsDisabled(){
+  const busy=processingId||submitting;
+  submitBtn.disabled=busy;
+  idCameraBtn.disabled=busy;
+  idGalleryBtn.disabled=busy;
+  idRemoveBtn.disabled=busy;
+  submitBtn.textContent=submitting?'Submitting…':(processingId?'Processing photo…':'Submit');
+}
+
+function clearIdProof(){
+  idProof=null;
+  if(idPreviewUrl){URL.revokeObjectURL(idPreviewUrl);idPreviewUrl=null;}
+  idPreviewImg.removeAttribute('src');
+  idPreviewMeta.textContent='';
+  idPreview.hidden=true;
+  idRemoveBtn.hidden=true;
+  idCameraInput.value='';
+  idGalleryInput.value='';
+}
+
+function canvasToJpegBlob(canvas,quality){
+  return new Promise((resolve)=>{
+    if(canvas.toBlob){canvas.toBlob((blob)=>resolve(blob),'image/jpeg',quality);}
+    else{resolve(null);}
+  });
+}
+
+async function decodeImage(file){
+  // Prefer createImageBitmap (honours EXIF orientation where supported).
+  if(window.createImageBitmap){
+    try{return await window.createImageBitmap(file,{imageOrientation:'from-image'});}
+    catch(_err){
+      try{return await window.createImageBitmap(file);}
+      catch(_err2){/* fall through to <img> decoding */}
+    }
+  }
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    img.src=url;
+    await img.decode();
+    return img;
+  }finally{
+    // Keep the URL alive only until decoding finishes; the bitmap/pixels
+    // are drawn to canvas straight after, so revoking here is safe for
+    // createImageBitmap and for a decoded <img> in current browsers.
+    setTimeout(()=>URL.revokeObjectURL(url),0);
+  }
+}
+
+function drawResized(source,scale){
+  const srcW=source.naturalWidth||source.width;
+  const srcH=source.naturalHeight||source.height;
+  if(!srcW||!srcH) throw new Error('Could not read that image. Please use a JPG or PNG photo.');
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(srcW*scale));
+  canvas.height=Math.max(1,Math.round(srcH*scale));
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff'; // flatten any transparency onto white for JPEG
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(source,0,0,canvas.width,canvas.height);
+  return canvas;
+}
+
+async function compressIdImage(file){
+  const source=await decodeImage(file);
+  try{
+    const srcW=source.naturalWidth||source.width;
+    const srcH=source.naturalHeight||source.height;
+    if(!srcW||!srcH) throw new Error('Could not read that image. Please use a JPG or PNG photo.');
+    let scale=Math.min(1,ID_MAX_DIMENSION/Math.max(srcW,srcH));
+    let quality=ID_JPEG_QUALITY;
+    let canvas=drawResized(source,scale);
+    let blob=await canvasToJpegBlob(canvas,quality);
+    // Shrink further until under the target size (bounded attempts).
+    for(let attempt=0;blob&&blob.size>ID_TARGET_BYTES&&attempt<8;attempt++){
+      quality=Math.max(0.55,quality-0.07);
+      scale*=0.85;
+      canvas=drawResized(source,scale);
+      blob=await canvasToJpegBlob(canvas,quality);
+    }
+    if(!blob) throw new Error('Could not process that image on this device. Please try a JPG or PNG photo.');
+    if(blob.size>ID_TARGET_BYTES) throw new Error('That photo is still too large after compression. Please retake it closer to the ID and try again.');
+    return {blob,width:canvas.width,height:canvas.height};
+  }finally{
+    if(source&&typeof source.close==='function') source.close();
+  }
+}
+
+function blobToBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onerror=()=>reject(new Error('Could not read the processed photo. Please try again.'));
+    reader.onload=()=>{
+      const result=String(reader.result||'');
+      const comma=result.indexOf(',');
+      resolve(comma>=0?result.slice(comma+1):result);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function handleIdFile(file){
+  if(!file||processingId||submitting) return;
+  showIdError('');
+  if(file.type&&!file.type.startsWith('image/')){
+    showIdError('Please choose an image file (photo of the front of your ID).');
+    return;
+  }
+  if(file.size>ID_MAX_ORIGINAL_BYTES){
+    showIdError('That image is over 10 MB. Please choose a smaller photo.');
+    return;
+  }
+  processingId=true;
+  setControlsDisabled();
+  idStatus.textContent='Processing photo…';
+  try{
+    const {blob,width,height}=await compressIdImage(file);
+    const dataBase64=await blobToBase64(blob);
+    // Only replace the previous photo once the new one processed cleanly,
+    // so a failed replace keeps the earlier preview intact.
+    if(idPreviewUrl) URL.revokeObjectURL(idPreviewUrl);
+    idPreviewUrl=URL.createObjectURL(blob);
+    idProof={dataBase64:dataBase64,mimeType:'image/jpeg',fileName:'id-proof-front.jpg'};
+    idPreviewImg.src=idPreviewUrl;
+    idPreviewMeta.textContent='ID proof attached · '+width+'×'+height+' · '+Math.max(1,Math.round(blob.size/1024))+' KB · JPEG. Use Take photo / Choose from gallery to replace it.';
+    idPreview.hidden=false;
+    idRemoveBtn.hidden=false;
+    idStatus.textContent='ID proof photo attached.';
+    showIdError('');
+  }catch(err){
+    idStatus.textContent=idProof?'Your previous ID proof photo is still attached.':'';
+    showIdError(err&&err.message?err.message:'Could not process that image. Please try a JPG or PNG photo.');
+  }finally{
+    processingId=false;
+    setControlsDisabled();
+    idCameraInput.value='';
+    idGalleryInput.value='';
+  }
+}
+
+idCameraBtn.addEventListener('click',()=>idCameraInput.click());
+idGalleryBtn.addEventListener('click',()=>idGalleryInput.click());
+idCameraInput.addEventListener('change',()=>handleIdFile(idCameraInput.files&&idCameraInput.files[0]));
+idGalleryInput.addEventListener('change',()=>handleIdFile(idGalleryInput.files&&idGalleryInput.files[0]));
+idRemoveBtn.addEventListener('click',()=>{
+  if(processingId||submitting) return;
+  clearIdProof();
+  showIdError('');
+  idStatus.textContent='ID proof photo removed.';
+  idCameraBtn.focus();
+});
+serviceSelect.addEventListener('change',updateIdRequirement);
+updateIdRequirement();
+
+form.addEventListener('submit',async(e)=>{
+  e.preventDefault();
+  if(processingId||submitting) return;
+  if(idIsRequired()&&!idProof){
+    const text='Please add a photo of the front of your ID proof — it is required for '+serviceSelect.value+'.';
+    showIdError(text);
+    msg.textContent=text;
+    idCameraBtn.focus();
+    idCameraBtn.scrollIntoView({block:'center',behavior:'smooth'});
+    return;
+  }
+  const fd=new FormData(form);
+  const payload=Object.fromEntries(fd.entries());
+  payload.whatsappConsent=fd.get('whatsappConsent')==='on';
+  payload.consent=fd.get('consent')==='on';
+  payload.turnstileToken=fd.get('cf-turnstile-response');
+  payload.idProof=idProof?{dataBase64:idProof.dataBase64,mimeType:'image/jpeg',fileName:idProof.fileName}:null;
+  payload.idProofConsent=Boolean(idProof);
+  submitting=true;
+  setControlsDisabled();
+  msg.textContent='Submitting…';
+  try{
+    const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_ANON_KEY},body:JSON.stringify(payload)});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(data.error||'Could not submit');
+    form.reset();
+    clearIdProof();
+    showIdError('');
+    idStatus.textContent='';
+    updateIdRequirement();
+    if(window.turnstile&&typeof window.turnstile.reset==='function'){
+      try{window.turnstile.reset();}catch(_err){/* widget may not be rendered yet */}
+    }
+    msg.textContent='Thank you. OUCH has received your details.';
+  }catch(err){
+    // Preserve everything the customer entered, including the ID preview,
+    // so they can fix the problem and submit again.
+    msg.textContent=err&&err.message?err.message:'Could not submit. Please try again.';
+  }finally{
+    submitting=false;
+    setControlsDisabled();
+  }
+});
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+</body>
+</html>
