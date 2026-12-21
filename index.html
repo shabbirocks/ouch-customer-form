@@ -5,8 +5,10 @@
   Set SUPABASE_ANON_KEY below to the project's publishable/anon key
   (public by design; never use the service-role key here).
 
-  ID proof: front image only. Mandatory for Tattoo and Tattoo Removal;
-  optional for Piercing, Nails and Other. The photo is resized/compressed
+  Date of birth is required for Tattoo and Tattoo Removal (age worked out
+  in Asia/Kolkata): ID proof (front only) is mandatory if under 21 and
+  optional if 21 or over. For Piercing, Nails and Other, date of birth
+  and ID proof are both optional at any age. The photo is resized/compressed
   in the browser (max 1600px, JPEG) and sent as base64 in the same
   customer-intake payload as idProof / idProofConsent.
 -->
@@ -52,14 +54,16 @@ legend{font-weight:700;padding:0 6px}
 <label>Email<input name="email" type="email" autocomplete="email"></label>
 <label>Instagram<input name="instagram" maxlength="80"></label>
 <label>Service *<select id="service" name="service" required><option value="">Choose</option><option>Tattoo</option><option>Piercing</option><option>Nails</option><option>Tattoo Removal</option><option>Other</option></select></label>
-<label>Date of birth<input name="birthdate" type="date"></label>
+<label><span id="dobLabel">Date of birth</span><input id="birthdate" name="birthdate" type="date" autocomplete="bday" aria-describedby="dobHelper"></label>
+<p class="helper" id="dobHelper">Required for Tattoo and Tattoo Removal; optional for Piercing, Nails and Other. For Tattoo/Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over.</p>
+<p class="error" id="dobError" role="alert" hidden></p>
 <label>City<input name="city" maxlength="80"></label>
 <label>Address<textarea name="address" maxlength="300"></textarea></label>
 <label>Pincode<input name="pincode" inputmode="numeric" maxlength="12"></label>
 
 <fieldset id="idProofField">
 <legend id="idProofLabel">ID proof (front)</legend>
-<p class="helper" id="idProofHelper">Required for Tattoo and Tattoo Removal. Optional for Piercing, Nails and Other.</p>
+<p class="helper" id="idProofHelper">For Tattoo and Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over. For Piercing, Nails and Other, it is optional at any age.</p>
 <p class="helper">Upload a clear photo of the <strong>front only</strong> of your government ID — all corners visible, no glare. Any normal phone photo works, even a large one (up to 100&nbsp;MB): it is resized and compressed on your phone before sending, and the original large file is never uploaded.</p>
 <div class="upload-actions">
 <button type="button" id="idCameraBtn" aria-describedby="idProofHelper">Take photo</button>
@@ -89,8 +93,11 @@ legend{font-weight:700;padding:0 6px}
 const ENDPOINT="https://klabeshxesizjpousamf.supabase.co/functions/v1/customer-intake";
 const SUPABASE_ANON_KEY="sb_publishable_jBNwgEvMfX6ejaPaEQ6tWQ_n5fr-hR9";
 
-// ID proof is mandatory only for these services.
-const ID_REQUIRED_SERVICES=new Set(["Tattoo","Tattoo Removal"]);
+// Date of birth is required for these services so age can be checked:
+// under 21 -> ID proof mandatory; 21 or over -> ID proof optional.
+// Piercing, Nails and Other: date of birth and ID proof optional at any age.
+const AGE_CHECK_SERVICES=new Set(["Tattoo","Tattoo Removal"]);
+const ID_REQUIRED_UNDER_AGE=21;
 const ID_MAX_ORIGINAL_BYTES=100*1024*1024;     // generous cap: originals are compressed on-device, never uploaded; cap only protects the phone browser from running out of memory
 const ID_MAX_DIMENSION=1600;                    // longest side, px
 const ID_JPEG_QUALITY=0.82;
@@ -98,6 +105,10 @@ const ID_TARGET_BYTES=Math.floor(1.2*1024*1024); // compressed target < 1.2 MB
 
 const form=document.getElementById('f');
 const serviceSelect=document.getElementById('service');
+const birthdateInput=document.getElementById('birthdate');
+const dobLabel=document.getElementById('dobLabel');
+const dobHelper=document.getElementById('dobHelper');
+const dobError=document.getElementById('dobError');
 const submitBtn=document.getElementById('submitBtn');
 const msg=document.getElementById('msg');
 const idLabel=document.getElementById('idProofLabel');
@@ -118,26 +129,131 @@ let idPreviewUrl=null;     // object URL for the preview image
 let processingId=false;
 let submitting=false;
 
-function idIsRequired(){return ID_REQUIRED_SERVICES.has(serviceSelect.value);}
+// Today's date in Asia/Kolkata (the studio's timezone), whatever timezone
+// the customer's phone is set to, so the 21st-birthday boundary is exact.
+function todayInKolkata(){
+  try{
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const found={};
+    for(const part of parts) found[part.type]=part.value;
+    const today={year:Number(found.year),month:Number(found.month),day:Number(found.day)};
+    if(today.year&&today.month&&today.day) return today;
+  }catch(_err){/* fall through to the device date */}
+  const now=new Date();
+  return {year:now.getFullYear(),month:now.getMonth()+1,day:now.getDate()};
+}
 
-function updateIdRequirement(){
+// Strict YYYY-MM-DD parse: returns null when empty, {invalid:true} when the
+// value is not a real calendar date, otherwise {year,month,day}.
+function parseBirthdate(value){
+  if(!value) return null;
+  const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  if(!match) return {invalid:true};
+  const birth={year:Number(match[1]),month:Number(match[2]),day:Number(match[3])};
+  const leap=(birth.year%4===0&&birth.year%100!==0)||birth.year%400===0;
+  const daysInMonth=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+  if(birth.year<1||birth.month<1||birth.month>12||birth.day<1||birth.day>daysInMonth[birth.month-1]) return {invalid:true};
+  return birth;
+}
+
+function compareDates(a,b){
+  return (a.year-b.year)||(a.month-b.month)||(a.day-b.day);
+}
+
+// Whole years old on `today`: someone whose 21st birthday is today is 21.
+function ageInYears(birth,today){
+  let age=today.year-birth.year;
+  if(today.month<birth.month||(today.month===birth.month&&today.day<birth.day)) age-=1;
+  return age;
+}
+
+function requirementState(){
   const service=serviceSelect.value;
-  if(idIsRequired()){
-    idLabel.textContent='ID proof (front) *';
-    idHelper.textContent='ID proof (front) is required for '+service+'. Please take or choose a photo before submitting.';
-  }else if(service){
-    idLabel.textContent='ID proof (front) (optional)';
-    idHelper.textContent='ID proof is optional for '+service+'. You may add the front of your ID if you wish.';
-  }else{
-    idLabel.textContent='ID proof (front)';
-    idHelper.textContent='Required for Tattoo and Tattoo Removal. Optional for Piercing, Nails and Other.';
-  }
-  if(!idIsRequired()||idProof) showIdError('');
+  const ageCheck=AGE_CHECK_SERVICES.has(service);
+  const birth=parseBirthdate(birthdateInput.value);
+  const today=todayInKolkata();
+  const invalid=Boolean(birth&&birth.invalid);
+  const future=Boolean(birth&&!invalid&&compareDates(birth,today)>0);
+  const age=(birth&&!invalid&&!future)?ageInYears(birth,today):null;
+  return {
+    service:service,
+    ageCheck:ageCheck,
+    dobRequired:ageCheck,
+    birth:birth,
+    invalid:invalid,
+    future:future,
+    age:age,
+    // ID is mandatory only for Tattoo/Tattoo Removal when a valid date of
+    // birth shows the customer is under 21. With no/invalid date of birth
+    // the submit check asks for the date first, so this stays false.
+    idRequired:Boolean(ageCheck&&age!==null&&age<ID_REQUIRED_UNDER_AGE)
+  };
+}
+
+function idIsRequired(){return requirementState().idRequired;}
+
+function showDobError(text){
+  dobError.textContent=text||'';
+  dobError.hidden=!text;
 }
 
 function showIdError(text){
   idError.textContent=text||'';
   idError.hidden=!text;
+}
+
+// Refresh the date-of-birth and ID labels/helpers for the current service
+// and date of birth. Runs on service change, date-of-birth change, submit
+// and after a successful submit resets the form.
+function updateRequirements(){
+  const s=requirementState();
+
+  if(s.ageCheck){
+    dobLabel.textContent='Date of birth *';
+    if(s.age!==null&&s.age<ID_REQUIRED_UNDER_AGE){
+      dobHelper.textContent='Required for '+s.service+'. Based on this date you are '+s.age+' (under 21), so ID proof (front) is also required.';
+    }else if(s.age!==null){
+      dobHelper.textContent='Required for '+s.service+'. Based on this date you are '+s.age+' (21 or over), so ID proof is optional.';
+    }else{
+      dobHelper.textContent='Required for '+s.service+'. If you are under 21, ID proof (front) is also required; if you are 21 or over, ID proof is optional.';
+    }
+  }else if(s.service){
+    dobLabel.textContent='Date of birth (optional)';
+    dobHelper.textContent='Optional for '+s.service+'. ID proof is also optional for '+s.service+', whatever your age.';
+  }else{
+    dobLabel.textContent='Date of birth';
+    dobHelper.textContent='Required for Tattoo and Tattoo Removal; optional for Piercing, Nails and Other. For Tattoo/Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over.';
+  }
+  birthdateInput.setAttribute('aria-required',s.dobRequired?'true':'false');
+  if(s.future){
+    showDobError('Date of birth cannot be in the future. Please check the date'+(s.dobRequired?'.':' or clear the field.'));
+    birthdateInput.setAttribute('aria-invalid','true');
+  }else if(s.invalid){
+    showDobError('Please enter a valid date of birth'+(s.dobRequired?'.':' or clear the field.'));
+    birthdateInput.setAttribute('aria-invalid','true');
+  }else{
+    showDobError('');
+    birthdateInput.removeAttribute('aria-invalid');
+  }
+
+  if(s.idRequired){
+    idLabel.textContent='ID proof (front) *';
+    idHelper.textContent='ID proof (front) is required for '+s.service+' because you are under 21. Please take or choose a photo before submitting.';
+  }else if(s.ageCheck&&s.age!==null){
+    idLabel.textContent='ID proof (front) (optional)';
+    idHelper.textContent='ID proof is optional for '+s.service+' because you are 21 or over. You may add the front of your ID if you wish.';
+  }else if(s.ageCheck){
+    idLabel.textContent='ID proof (front) (required if under 21)';
+    idHelper.textContent='Enter your date of birth above: ID proof (front) is required if you are under 21, and optional if you are 21 or over.';
+  }else if(s.service){
+    idLabel.textContent='ID proof (front) (optional)';
+    idHelper.textContent='ID proof is optional for '+s.service+' at any age. You may add the front of your ID if you wish.';
+  }else{
+    idLabel.textContent='ID proof (front)';
+    idHelper.textContent='For Tattoo and Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over. For Piercing, Nails and Other, it is optional at any age.';
+  }
+  if(!s.idRequired||idProof) showIdError('');
+  return s;
 }
 
 function setControlsDisabled(){
@@ -326,14 +442,35 @@ idRemoveBtn.addEventListener('click',()=>{
   idStatus.textContent='ID proof photo removed.';
   idCameraBtn.focus();
 });
-serviceSelect.addEventListener('change',updateIdRequirement);
-updateIdRequirement();
+serviceSelect.addEventListener('change',updateRequirements);
+birthdateInput.addEventListener('input',updateRequirements);
+birthdateInput.addEventListener('change',updateRequirements);
+updateRequirements();
 
 form.addEventListener('submit',async(e)=>{
   e.preventDefault();
   if(processingId||submitting) return;
-  if(idIsRequired()&&!idProof){
-    const text='Please add a photo of the front of your ID proof — it is required for '+serviceSelect.value+'.';
+  const req=updateRequirements();
+  if(req.dobRequired&&!birthdateInput.value){
+    const text='Please enter your date of birth — it is required for '+req.service+'. If you are under 21, ID proof (front) is also required; if you are 21 or over, ID proof is optional.';
+    showDobError(text);
+    msg.textContent=text;
+    birthdateInput.focus();
+    birthdateInput.scrollIntoView({block:'center',behavior:'smooth'});
+    return;
+  }
+  if(req.future||req.invalid){
+    const text=req.future
+      ? 'Date of birth cannot be in the future. Please check the date'+(req.dobRequired?'.':' or clear the field.')
+      : 'Please enter a valid date of birth'+(req.dobRequired?'.':' or clear the field.');
+    showDobError(text);
+    msg.textContent=text;
+    birthdateInput.focus();
+    birthdateInput.scrollIntoView({block:'center',behavior:'smooth'});
+    return;
+  }
+  if(req.idRequired&&!idProof){
+    const text='Please add a photo of the front of your ID proof — it is required for '+req.service+' because you are under 21.';
     showIdError(text);
     msg.textContent=text;
     idCameraBtn.focus();
@@ -357,8 +494,9 @@ form.addEventListener('submit',async(e)=>{
     form.reset();
     clearIdProof();
     showIdError('');
+    showDobError('');
     idStatus.textContent='';
-    updateIdRequirement();
+    updateRequirements();
     if(window.turnstile&&typeof window.turnstile.reset==='function'){
       try{window.turnstile.reset();}catch(_err){/* widget may not be rendered yet */}
     }
