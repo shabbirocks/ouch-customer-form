@@ -5,10 +5,10 @@
   Set SUPABASE_ANON_KEY below to the project's publishable/anon key
   (public by design; never use the service-role key here).
 
-  Date of birth is required for Tattoo and Tattoo Removal (age worked out
+  Date of birth is mandatory for every service (age worked out
   in Asia/Kolkata): ID proof (front only) is mandatory if under 21 and
-  optional if 21 or over. For Piercing, Nails and Other, date of birth
-  and ID proof are both optional at any age. The photo is resized/compressed
+  optional if 21 or over. For Piercing, Nails and Other, ID proof is
+  optional at any age. The photo is resized/compressed
   in the browser (max 1600px, JPEG) and sent as base64 in the same
   customer-intake payload as idProof / idProofConsent.
 -->
@@ -54,8 +54,8 @@ legend{font-weight:700;padding:0 6px}
 <label>Email<input name="email" type="email" autocomplete="email"></label>
 <label>Instagram<input name="instagram" maxlength="80"></label>
 <label>Service *<select id="service" name="service" required><option value="">Choose</option><option>Tattoo</option><option>Piercing</option><option>Nails</option><option>Tattoo Removal</option><option>Other</option></select></label>
-<label><span id="dobLabel">Date of birth</span><input id="birthdate" name="birthdate" type="date" autocomplete="bday" aria-describedby="dobHelper"></label>
-<p class="helper" id="dobHelper">Required for Tattoo and Tattoo Removal; optional for Piercing, Nails and Other. For Tattoo/Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over.</p>
+<label><span id="dobLabel">Date of birth *</span><input id="birthdate" name="birthdate" type="date" required aria-required="true" autocomplete="bday" aria-describedby="dobHelper"></label>
+<p class="helper" id="dobHelper">Date of birth is required for all services. For Tattoo/Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over.</p>
 <p class="error" id="dobError" role="alert" hidden></p>
 <label>City<input name="city" maxlength="80"></label>
 <label>Address<textarea name="address" maxlength="300"></textarea></label>
@@ -93,9 +93,9 @@ legend{font-weight:700;padding:0 6px}
 const ENDPOINT="https://klabeshxesizjpousamf.supabase.co/functions/v1/customer-intake";
 const SUPABASE_ANON_KEY="sb_publishable_jBNwgEvMfX6ejaPaEQ6tWQ_n5fr-hR9";
 
-// Date of birth is required for these services so age can be checked:
+// Date of birth is mandatory for every service; age check for Tattoo/Removal:
 // under 21 -> ID proof mandatory; 21 or over -> ID proof optional.
-// Piercing, Nails and Other: date of birth and ID proof optional at any age.
+// Piercing, Nails and Other: ID proof optional at any age.
 const AGE_CHECK_SERVICES=new Set(["Tattoo","Tattoo Removal"]);
 const ID_REQUIRED_UNDER_AGE=21;
 const ID_MAX_ORIGINAL_BYTES=100*1024*1024;     // generous cap: originals are compressed on-device, never uploaded; cap only protects the phone browser from running out of memory
@@ -178,7 +178,7 @@ function requirementState(){
   return {
     service:service,
     ageCheck:ageCheck,
-    dobRequired:ageCheck,
+    dobRequired:true,
     birth:birth,
     invalid:invalid,
     future:future,
@@ -218,11 +218,11 @@ function updateRequirements(){
       dobHelper.textContent='Required for '+s.service+'. If you are under 21, ID proof (front) is also required; if you are 21 or over, ID proof is optional.';
     }
   }else if(s.service){
-    dobLabel.textContent='Date of birth (optional)';
-    dobHelper.textContent='Optional for '+s.service+'. ID proof is also optional for '+s.service+', whatever your age.';
+    dobLabel.textContent='Date of birth *';
+    dobHelper.textContent='Date of birth is required for '+s.service+'. ID proof is optional for '+s.service+', whatever your age.';
   }else{
-    dobLabel.textContent='Date of birth';
-    dobHelper.textContent='Required for Tattoo and Tattoo Removal; optional for Piercing, Nails and Other. For Tattoo/Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over.';
+    dobLabel.textContent='Date of birth *';
+    dobHelper.textContent='Date of birth is required for all services. For Tattoo/Tattoo Removal, ID proof is required if you are under 21 and optional if you are 21 or over.';
   }
   birthdateInput.setAttribute('aria-required',s.dobRequired?'true':'false');
   if(s.future){
@@ -452,7 +452,7 @@ form.addEventListener('submit',async(e)=>{
   if(processingId||submitting) return;
   const req=updateRequirements();
   if(req.dobRequired&&!birthdateInput.value){
-    const text='Please enter your date of birth — it is required for '+req.service+'. If you are under 21, ID proof (front) is also required; if you are 21 or over, ID proof is optional.';
+    const text='Please enter your date of birth — it is required for all services'+(req.service?' including '+req.service:'')+'.'+(req.ageCheck?' If you are under 21, ID proof (front) is also required; if you are 21 or over, ID proof is optional.':'');
     showDobError(text);
     msg.textContent=text;
     birthdateInput.focus();
