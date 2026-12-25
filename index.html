@@ -160,6 +160,17 @@ function compareDates(a,b){
   return (a.year-b.year)||(a.month-b.month)||(a.day-b.day);
 }
 
+// Future means the whole calendar date is after today (Asia/Kolkata).
+// A past birthdate in the same month as today (e.g. December 2000 when
+// today is in December 2026) is valid: the year is compared first, so
+// month/day alone must never reject it. Today itself is also allowed.
+function isFutureBirthdate(birth,today){
+  return compareDates(birth,today)>0;
+}
+function isoDate(parts){
+  return parts.year+'-'+String(parts.month).padStart(2,'0')+'-'+String(parts.day).padStart(2,'0');
+}
+
 // Whole years old on `today`: someone whose 21st birthday is today is 21.
 function ageInYears(birth,today){
   let age=today.year-birth.year;
@@ -173,7 +184,10 @@ function requirementState(){
   const birth=parseBirthdate(birthdateInput.value);
   const today=todayInKolkata();
   const invalid=Boolean(birth&&birth.invalid);
-  const future=Boolean(birth&&!invalid&&compareDates(birth,today)>0);
+  const future=Boolean(birth&&!invalid&&isFutureBirthdate(birth,today));
+  // Picker may offer today and any past date (including this month in
+  // earlier years); only dates after today IST are out of range.
+  birthdateInput.max=isoDate(today);
   const age=(birth&&!invalid&&!future)?ageInYears(birth,today):null;
   return {
     service:service,
